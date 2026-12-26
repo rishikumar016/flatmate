@@ -1,8 +1,8 @@
-import { keepPreviousData, MutationCache, mutationOptions, QueryCache, QueryClient, queryOptions, type QueryKey } from "@tanstack/react-query";
+import { defaultShouldDehydrateQuery, keepPreviousData, MutationCache, mutationOptions, QueryCache, QueryClient, queryOptions, type QueryKey } from "@tanstack/react-query";
 import { z } from "zod";
 import * as api from "./api.ts";
 import { placeSchema } from "./schemas.ts";
-import { db } from "./supabase.ts";
+import { db, type Db } from "./supabase.ts";
 import type { Chat, Message, Person, Room, User } from "./types.ts";
 
 // What the pages ask for (queries) and what they can change (mutations).
@@ -18,9 +18,13 @@ const key = {
   chats: (me: string) => [me, "chats"] as const,
 };
 
-/** `tell` shows a short message to the person. */
-export function newClient(tell: (message: string) => void) {
-  return new QueryClient({
+/** Where each client reads from: the browser's connection, or the one for a single request on the server. */
+const sources = new WeakMap<QueryClient, Db>();
+const read = (client: QueryClient) => sources.get(client) ?? db();
+
+/** `tell` shows a short message to the person. The server gives its own connection as `from`. */
+export function newClient(tell: (message: string) => void, from?: Db) {
+  const client = new QueryClient({
     // The first load has its own screen. After that, the last answer stays and a message appears.
     queryCache: new QueryCache({ onError: (e, query) => void (query.state.data !== undefined && !query.meta?.quiet && tell(api.words(e))) }),
     // Forms show their own errors, next to the button.
@@ -34,32 +38,46 @@ export function newClient(tell: (message: string) => void) {
         retry: false,
       },
       mutations: { networkMode: "always" },
+      // The server sends answers to the browser as they arrive, so it also passes on the ones still on their way.
+      // Usernames are already inside the lists that need them.
+      dehydrate: { shouldDehydrateQuery: (q) => (defaultShouldDehydrateQuery(q) || q.state.status === "pending") && q.queryKey[1] !== "people" },
+      // If the server couldn't get an answer, the browser asks once itself.
+      hydrate: { queries: { retry: 1, retryDelay: 0 } },
     },
   });
+  if (from) sources.set(client, from);
+  return client;
 }
 
 // Queries
 
 export const profileQuery = (me: string) =>
-  queryOptions({ queryKey: key.profile(me), queryFn: () => api.getProfile(me), enabled: me !== "" });
+  queryOptions({ queryKey: key.profile(me), queryFn: ({ client }) => api.getProfile(read(client), me) });
 
 /** Usernames. Asked for together with each list that needs them, and shared when several load at once. */
-const peopleQuery = (me: string) => queryOptions({ queryKey: key.people(me), queryFn: api.getPeople, staleTime: 0, meta: { quiet: true } });
+const peopleQuery = (me: string) => queryOptions({ queryKey: key.people(me), queryFn: ({ client }) => api.getPeople(read(client)), staleTime: 0, meta: { quiet: true } });
 
 export const roomsQuery = (me: string) =>
-  queryOptions({ queryKey: key.rooms(me), queryFn: ({ client }) => api.getRooms(client.fetchQuery(peopleQuery(me))) });
+  queryOptions({
+    queryKey: key.rooms(me),
+    queryFn: ({ client, queryKey }) => {
+      const before = client.getQueryState<Room[]>(queryKey);
+      if (before?.data) api.keepPhotoLinks(before.data, before.dataUpdatedAt);
+      return api.getRooms(read(client), client.fetchQuery(peopleQuery(me)));
+    },
+  });
 
-export const savedQuery = (me: string) => queryOptions({ queryKey: key.saved(me), queryFn: api.getSaved });
+export const savedQuery = (me: string) => queryOptions({ queryKey: key.saved(me), queryFn: ({ client }) => api.getSaved(read(client)) });
 
 export const blockedQuery = (me: string) =>
-  queryOptions({ queryKey: key.blocked(me), queryFn: ({ client }) => api.getBlocked(client.fetchQuery(peopleQuery(me))) });
+  queryOptions({ queryKey: key.blocked(me), queryFn: ({ client }) => api.getBlocked(read(client), client.fetchQuery(peopleQuery(me))) });
 
-export const reportedQuery = (me: string) => queryOptions({ queryKey: key.reported(me), queryFn: api.getReported });
+export const reportedQuery = (me: string) => queryOptions({ queryKey: key.reported(me), queryFn: ({ client }) => api.getReported(read(client)) });
 
 export const chatsQuery = (me: string) =>
   queryOptions({
     queryKey: key.chats(me),
-    queryFn: ({ client }) => api.getChats(me, client.fetchQuery(peopleQuery(me))),
+    queryFn: ({ client }) => api.getChats(read(client), me, client.fetchQuery(peopleQuery(me))),
     // Backup for networks that block live messages.
     refetchInterval: () => (live ? false : 10_000),
     meta: { quiet: true },

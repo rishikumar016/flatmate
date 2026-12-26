@@ -12,7 +12,7 @@ import { Photo } from "@/components/Photo";
 import { PlaceSearch } from "@/components/PlaceSearch";
 import { roomInfo, roomTitle } from "@/components/RoomCard";
 import { TextField } from "@/components/TextField";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { logout, words } from "@/lib/api";
@@ -54,25 +54,21 @@ export function ProfileView() {
 
   return (
     <>
-      <section className="me-band" aria-label="How others see you">
+      <section className="seen" aria-label="How others see you">
         <div className="wrap">
-          <div className="flex flex-[1_1_320px] flex-col gap-2.5">
-            <h1>Your profile</h1>
-            <p className="max-w-[44ch]">This card is all that other people see. Your name, email, phone number and office stay hidden.</p>
+          <div className="flex flex-col gap-3">
+            <h1 className="text-xl">Your profile</h1>
+            <strong>{draft.username || "?"}</strong>
           </div>
-          <div className="me-card">
-            <Avatar size="lg" aria-hidden="true"><AvatarFallback>{draft.username[0]?.toUpperCase() ?? "?"}</AvatarFallback></Avatar>
-            <div className="min-w-0 wrap-anywhere">
-              <strong className="text-[22px]">{draft.username}</strong>
-              <div>{draft.need === "room" ? "Needs a room" : "Needs a roommate"}</div>
-              <div className="text-[15px] text-muted-foreground">{draft.tags.length ? draft.tags.join(", ") : "No details added"}</div>
-            </div>
+          <div className="flex flex-col gap-3">
+            <p>{draft.need === "room" ? "Needs a room" : "Needs a roommate"}<br />{draft.tags.length ? draft.tags.join(", ") : "No details added"}</p>
+            <p className="max-w-[44ch]">This is all that other people see. Your name, email, phone number and office stay hidden.</p>
           </div>
         </div>
       </section>
       <main className="wrap profile">
         <form
-          className="flex min-w-0 flex-col gap-6.5"
+          className="flex min-w-0 flex-col gap-6"
           noValidate
           onSubmit={handleSubmit((values) => update.mutate(values, {
             onSuccess: () => reset(values),
@@ -95,14 +91,14 @@ export function ProfileView() {
             )}
           />
           <Controller control={control} name="tags" render={({ field }) => <ChipGroup multiple label="About you (optional)" options={tags} value={field.value} onChange={(next) => field.onChange(sensible(next, field.value))} />} />
-          <div className="flex flex-wrap items-center gap-x-4.5 gap-y-3">
-            <Button type="submit" disabled={update.isPending}>Save changes</Button>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <SubmitButton disabled={update.isPending}>Save changes</SubmitButton>
             <span role="status" className="text-muted-foreground">{note}</span>
           </div>
         </form>
-        <div className="flex min-w-0 flex-col gap-11">
+        <div className="flex min-w-0 flex-col gap-12">
           {(posts.length > 0 || draft.need === "roommate") && (
-            <section className="flex flex-col gap-4.5">
+            <section className="flex flex-col gap-5">
               <h2>Your room posts</h2>
               {posts.map((room) => (
                 <MiniRoom key={room.id} room={room} note={room.filled ? "Filled, hidden from everyone" : "Visible to people searching"}>
@@ -112,7 +108,7 @@ export function ProfileView() {
               {!posts.length && <Link href="/post" className={buttonVariants({ className: "self-start" })}>Post a room</Link>}
             </section>
           )}
-          <section className="flex flex-col gap-4.5">
+          <section className="flex flex-col gap-5">
             <h2>Saved rooms</h2>
             {saved.map((room) => (
               <MiniRoom key={room.id} room={room} note={roomInfo(room)}>
@@ -120,9 +116,9 @@ export function ProfileView() {
               </MiniRoom>
             ))}
             {!saved.length && <p className="text-muted-foreground">Tap the heart on a room to keep it here.</p>}
-            <Link href="/rooms" className="self-start py-2 font-semibold">Find more rooms</Link>
+            <Link href="/rooms" className="self-start py-2 font-medium">Find more rooms</Link>
           </section>
-          <section className="flex flex-col gap-3.5">
+          <section className="flex flex-col gap-4">
             <h2>Account and privacy</h2>
             <div>
               <Setting title={`Section: ${user.section === "women" ? "Women" : "Men"}`} text="Chosen at sign-up and can’t be changed here" />
@@ -154,8 +150,8 @@ function MiniRoom({ room, note, children }: { room: Room; note: string; children
       <Link href={`/rooms/${room.id}`}>
         <Photo src={room.photos[0]} alt="" />
         <span className="min-w-0">
-          <strong className="block text-lg">{roomTitle(room)}</strong>
-          <span className="block text-[15px] text-muted-foreground">{note}</span>
+          <strong className="block">{roomTitle(room)}</strong>
+          <span className="block text-sm text-muted-foreground">{note}</span>
           <span><b>{rupees(share(room))}</b> a month each</span>
         </span>
       </Link>
@@ -169,7 +165,7 @@ function Setting({ title, text, children }: { title: string; text: string; child
     <div className="setting">
       <div className="wrap-anywhere">
         <strong>{title}</strong>
-        <div className="text-[15px] text-muted-foreground">{text}</div>
+        <div className="text-sm text-muted-foreground">{text}</div>
       </div>
       {children}
     </div>

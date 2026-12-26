@@ -17,7 +17,7 @@ export function ChipGroup<T extends string>({
   const id = useId();
   return (
     <div className="flex flex-col gap-2">
-      <div id={id} className="font-semibold">{label}</div>
+      <div id={id} className="font-medium">{label}</div>
       <ToggleGroup
         aria-labelledby={id} variant="outline" size={small ? "sm" : "default"} className="w-full flex-wrap"
         multiple={multiple} value={value}

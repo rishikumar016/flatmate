@@ -36,6 +36,12 @@ export function nearestMetro(area: Area) {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+const india = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
+
+/** The day in Delhi, like 2027-01-05, wherever the server is. Today unless a time is given. */
+export const dayInDelhi = (at: number = Date.now()) => india.format(at);
+
+/** The day a calendar shows. */
 export const isoDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 

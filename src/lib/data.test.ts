@@ -1,23 +1,32 @@
 // Runs the website's data code against the local stand-in for Supabase, with the real database rules.
-import { MutationObserver, type MutationObserverOptions } from "@tanstack/react-query";
+import { dehydrate, hydrate, MutationObserver, type MutationObserverOptions } from "@tanstack/react-query";
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { personId } from "../../supabase/local-database.ts";
 import { localServer, session } from "../../supabase/local-server.ts";
 import { logout, Problem } from "./api.ts";
 import * as q from "./queries.ts";
 import { sampleRooms } from "./sample-rooms.ts";
-import { getSession, watchSession } from "./session.ts";
-import { db } from "./supabase.ts";
+import { followLogin } from "./session.ts";
+import { connect, db } from "./supabase.ts";
 import type { User } from "./types.ts";
+import { isMemberPage } from "./wanted.ts";
 
 const local = await localServer();
 process.env.NEXT_PUBLIC_SUPABASE_URL = local.url;
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_test";
 
+// The login is kept in cookies, like in a browser.
+const jar = new Map<string, string>();
+connect({
+  getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+  setAll: (list) => list.forEach(({ name, value }) => (value ? jar.set(name, value) : jar.delete(name))),
+});
+
 const told: string[] = [];
 const client = q.newClient((message) => told.push(message));
 let me = "";
+let left = false;
 let stop = () => {};
 
 const until = async (check: () => unknown) => {
@@ -31,11 +40,15 @@ const enter = async (n: number) => {
   const { error } = await db().auth.setSession(session(personId(n)));
   assert.equal(error, null);
   me = personId(n);
-  await until(() => getSession()?.me === me);
+  left = false;
+  stop = followLogin(me, () => (left = true));
 };
 const leave = async () => {
-  logout();
-  await until(() => getSession()?.me === null);
+  void logout();
+  await until(() => left);
+  stop();
+  // The website loads a fresh page here.
+  client.clear();
 };
 /** What a button does. Returns the answer, or the message a person would see. */
 async function change<T, V, C>(options: MutationObserverOptions<T, Error, V, C>, variables: V): Promise<T | string> {
@@ -62,13 +75,8 @@ const photo = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
 const post = { ...sampleRooms[0], photos: [photo] };
 let room = "", chat = "";
 
-before(async () => {
-  stop = watchSession(client);
-  await until(getSession);
-});
 after(async () => {
   await leave();
-  stop();
   await db().auth.stopAutoRefresh();
   db().realtime.disconnect();
   local.server.close();
@@ -81,7 +89,7 @@ test("a new person signs up and comes back later", async () => {
   await change(q.createUserMutation(me), person("asha", "women"));
   assert.deepEqual(client.getQueryData(q.profileQuery(me).queryKey), person("asha", "women"));
   await leave();
-  assert.equal(client.getQueryCache().getAll().length, 0, "logging out forgets everything");
+  assert.equal(jar.size, 0, "logging out removes the login cookies");
   await enter(1);
   assert.deepEqual(await fresh.profile(), person("asha", "women"));
 });
@@ -172,13 +180,42 @@ test("a change shows at once, and goes back if the database refuses", async () =
   await leave();
 });
 
+test("someone else logging in, in another tab, is noticed", async () => {
+  await enter(1);
+  await db().auth.setSession(session(personId(2)));
+  await until(() => left);
+  stop();
+  client.clear();
+});
+
+test("the server's answers reach the browser, except the list of usernames", async () => {
+  await enter(2);
+  const server = q.newClient(() => {}, db());
+  const rooms = server.fetchQuery(q.roomsQuery(me));
+  void server.prefetchQuery(q.savedQuery(me));
+  const sent = dehydrate(server);
+  assert.deepEqual(sent.queries.map((s) => s.queryKey[1]), ["rooms", "saved"]);
+  hydrate(client, sent);
+  await until(() => client.getQueryData(q.roomsQuery(me).queryKey));
+  assert.deepEqual(client.getQueryData(q.roomsQuery(me).queryKey), await rooms);
+  assert.deepEqual((await fresh.rooms())[0].photos, (await rooms)[0].photos, "photo links are kept");
+  await leave();
+});
+
+test("only our own member pages are remembered for after the login", () => {
+  assert.ok(["/rooms", "/rooms/1?near=any", "/chats?chat=2", "/profile"].every(isMemberPage));
+  assert.ok(!["", "/", "//evil.com", "https://evil.com", "/roomsevil.com", "/rooms\\evil", "/auth/callback", "/welcome"].some(isMemberPage));
+});
+
 test("deleting an account removes the person, photos and chats", async () => {
   await enter(1);
   await fresh.rooms();
   await change(q.fillMutation(me), { id: room, filled: true });
   assert.equal((await fresh.rooms())[0].filled, true);
   await change(q.deleteAccountMutation(me), undefined);
-  await until(() => getSession()?.me === null);
+  await until(() => left);
+  stop();
+  client.clear();
   assert.equal(local.files.size, 0);
   await enter(2);
   assert.deepEqual([await fresh.chats(), await fresh.rooms(), await fresh.saved()], [[], [], []]);

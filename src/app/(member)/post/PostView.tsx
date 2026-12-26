@@ -2,24 +2,25 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { XIcon } from "lucide-react";
+import { TrainFrontIcon, XIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm, useWatch, type FieldErrors } from "react-hook-form";
 import type { z } from "zod";
 import { ChipGroup } from "@/components/ChipGroup";
+import { DatePicker } from "@/components/DatePicker";
 import { Photo } from "@/components/Photo";
 import { PlaceSearch } from "@/components/PlaceSearch";
-import { roomInfo, roomTitle } from "@/components/RoomCard";
+import { RoomFacts, roomTitle } from "@/components/RoomCard";
 import { TextField } from "@/components/TextField";
-import { Badge } from "@/components/ui/badge";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { words } from "@/lib/api";
 import { shrinkPhoto } from "@/lib/photo";
 import { placeLabel, type Area } from "@/lib/places";
 import { savePostMutation } from "@/lib/queries";
-import { homeTotal, nearestMetro, rupees, share } from "@/lib/rooms";
+import { homeTotal, nearestMetro, rupees } from "@/lib/rooms";
 import { MAX_PHOTOS, newPost, postFromRoom, postSchema, toPost, type PostValues } from "@/lib/schemas";
 import type { Room } from "@/lib/types";
 import { useMember, useRooms } from "@/lib/use-account";
@@ -100,18 +101,18 @@ function PostForm({ existing, area, onDone }: { existing?: Room; area: Area | nu
     <div className="post">
       <main>
         <form onSubmit={next} noValidate>
-          <nav className="flex flex-wrap gap-2" aria-label="Steps">
+          <nav className="steps" aria-label="Steps">
             {steps.map(({ name }, i) => (
               <Button
-                key={name} variant="ghost" aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}
-                className="min-h-11 rounded-xl px-3.5 text-base font-normal text-muted-foreground aria-[current]:bg-muted aria-[current]:font-bold aria-[current]:text-primary"
+                key={name} variant="ghost" size="text" aria-current={i === step ? "step" : undefined} onClick={() => setStep(i)}
+                className="rounded-none border-x-0 border-y-3 font-medium text-muted-foreground hover:bg-transparent aria-[current]:border-b-mark aria-[current]:text-foreground"
               >
                 {name}
               </Button>
             ))}
           </nav>
           {step === 0 && (
-            <div className="flex flex-col gap-5.5">
+            <div className="flex flex-col gap-6">
               <h1>Where is your room?</h1>
               <Controller
                 control={control}
@@ -132,7 +133,7 @@ function PostForm({ existing, area, onDone }: { existing?: Room; area: Area | nu
             </div>
           )}
           {step === 1 && (
-            <div className="flex flex-col gap-5.5">
+            <div className="flex flex-col gap-6">
               <h1>What are you sharing?</h1>
               <Controller control={control} name="kind" render={({ field }) => <ChipGroup label="Home" options={["Flat", "PG"]} value={[field.value]} onChange={([v]) => field.onChange(v)} />} />
               <Controller control={control} name="roomKind" render={({ field }) => <ChipGroup label="Room" options={[["Private", "Private room"], ["Shared", "Shared room"]]} value={[field.value]} onChange={([v]) => field.onChange(v)} />} />
@@ -140,7 +141,7 @@ function PostForm({ existing, area, onDone }: { existing?: Room; area: Area | nu
             </div>
           )}
           {step === 2 && (
-            <div className="flex flex-col gap-5.5">
+            <div className="flex flex-col gap-6">
               <h1>How will you split the cost?</h1>
               <p className="text-muted-foreground">Enter the full monthly amount for the home. We work out each person’s share.</p>
               <div className="two">
@@ -149,20 +150,20 @@ function PostForm({ existing, area, onDone }: { existing?: Room; area: Area | nu
             </div>
           )}
           {step === 3 && (
-            <div className="flex flex-col gap-5.5">
+            <div className="flex flex-col gap-6">
               <h1>Add photos and a date</h1>
               <Controller
                 control={control}
                 name="photos"
                 render={({ field: { value: photos, onChange }, fieldState: { error } }) => (
-                  <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-3">
                     {photos.length > 0 && (
                       <div className="thumbs">
                         {photos.map((src, i) => (
                           <div key={src.slice(-40) + i}>
                             <Photo src={src} alt={`Photo ${i + 1}`} />
                             <Button variant="ghost" size="icon" className="absolute top-0 right-0 items-start justify-end p-1 hover:bg-transparent" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(photos.filter((_, n) => n !== i))}>
-                              <XIcon className="size-6.5 rounded-full bg-foreground p-1 text-white" />
+                              <XIcon className="size-6.5 rounded-full bg-foreground p-1 text-background" />
                             </Button>
                           </div>
                         ))}
@@ -171,21 +172,31 @@ function PostForm({ existing, area, onDone }: { existing?: Room; area: Area | nu
                     {photos.length < MAX_PHOTOS && (
                       <label className="drop">
                         <strong>{adding ? "Adding photos…" : "Choose photos"}</strong>
-                        <span className="text-[15px] text-muted-foreground">Up to {MAX_PHOTOS}. The first one is the cover.</span>
+                        <span className="text-sm text-muted-foreground">Up to {MAX_PHOTOS}. The first one is the cover.</span>
                         <input id="photos" className="sr-only" type="file" accept="image/*" multiple disabled={busy} onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} />
                       </label>
                     )}
                     <FieldError>{error?.message}</FieldError>
-                    <p className="text-[15px] text-muted-foreground">Avoid photos that show your gate, building name or house number.</p>
+                    <p className="text-sm text-muted-foreground">Avoid photos that show your gate, building name or house number.</p>
                   </div>
                 )}
               />
-              <TextField control={control} name="freeFrom" label="Free from" type="date" />
+              <Controller
+                control={control}
+                name="freeFrom"
+                render={({ field, fieldState: { error } }) => (
+                  <Field data-invalid={!!error}>
+                    <FieldLabel htmlFor="freeFrom">Free from</FieldLabel>
+                    <DatePicker {...field} id="freeFrom" aria-invalid={!!error} />
+                    <FieldError>{error?.message}</FieldError>
+                  </Field>
+                )}
+              />
               <Controller control={control} name="urgent" render={({ field }) => <ChipGroup label="How soon do you need someone?" options={["Urgent", "No rush"]} value={[field.value ? "Urgent" : "No rush"]} onChange={([v]) => field.onChange(v === "Urgent")} />} />
             </div>
           )}
           {step === 4 && (
-            <div className="flex flex-col gap-5.5">
+            <div className="flex flex-col gap-6">
               <h1>Who would fit well?</h1>
               <Controller control={control} name="prefs" render={({ field }) => <ChipGroup multiple label="Choose what matters to you (optional)" options={wishes} value={field.value} onChange={field.onChange} />} />
               <TextField control={control} name="about" label="About the room (optional)" rows={4} maxLength={600} help="Everyone in your section can read this, so leave out your address and phone number." />
@@ -194,7 +205,7 @@ function PostForm({ existing, area, onDone }: { existing?: Room; area: Area | nu
           {save.error && <FieldError>{words(save.error)}</FieldError>}
           <div className="mt-auto flex items-center justify-between gap-3">
             {step > 0 ? <Button variant="outline" size="sm" onClick={() => setStep(step - 1)}>Back</Button> : <span />}
-            <Button type="submit" disabled={busy}>{busy ? "Please wait…" : step < steps.length - 1 ? "Continue" : existing ? "Save changes" : "Post my room"}</Button>
+            <SubmitButton disabled={busy}>{busy ? "Please wait…" : step < steps.length - 1 ? "Continue" : existing ? "Save changes" : "Post my room"}</SubmitButton>
           </div>
         </form>
       </main>
@@ -205,7 +216,7 @@ function PostForm({ existing, area, onDone }: { existing?: Room; area: Area | nu
 
 function NearestMetro({ area }: { area: Area }) {
   const { metro, km } = nearestMetro(area);
-  return <p className="metro">Nearest: {placeLabel(metro)}, about {km} km</p>;
+  return <p className="metro"><TrainFrontIcon aria-hidden="true" />Nearest: {placeLabel(metro)}, about {km} km</p>;
 }
 
 type PostControl = NonNullable<React.ComponentProps<typeof TextField<PostValues, z.output<typeof postSchema>>>["control"]>;
@@ -213,22 +224,18 @@ type PostControl = NonNullable<React.ComponentProps<typeof TextField<PostValues,
 function Preview({ control }: { control: PostControl }) {
   const d = useWatch({ control, compute: (values: PostValues) => values });
   const cost = { rent: Number(d.rent), bills: { electricity: Number(d.electricity), help: Number(d.help), wifi: Number(d.wifi), other: Number(d.other) }, people: d.people };
-  const near = d.area && nearestMetro(d.area);
   return (
     <aside className="preview" aria-label="Preview of your post">
-      <h2 className="text-xl text-white">How others will see it</h2>
-      <div className="sheet wrap-anywhere">
-        <Photo src={d.photos[0]} alt="Cover photo" className="photo" />
-        {d.urgent && <Badge variant="urgent" className="absolute top-7.5 left-7.5">Urgent</Badge>}
-        <strong className="text-xl">{d.area ? roomTitle({ roomKind: d.roomKind, area: d.area }) : `${d.roomKind} room`}</strong>
-        {near && <span className="metro text-base text-muted-foreground">{placeLabel(near.metro)}, {near.km} km</span>}
-        <span className="text-base text-muted-foreground">{roomInfo(d)}</span>
-        <span className="text-base text-muted-foreground">{d.prefs.length ? d.prefs.join(", ") : "Open to anyone"}</span>
-        <div className="mt-2.5 border-t pt-3.5">
-          <div className="text-[34px] leading-tight font-bold">{rupees(share(cost))}</div>
-          <div className="text-base text-muted-foreground">a month each, {rupees(homeTotal(cost))} split by {d.people}</div>
+      <h2>How others will see it</h2>
+      <div className="card sheet wrap-anywhere">
+        <div className="card-photo">
+          <Photo src={d.photos[0]} alt="Cover photo" />
+          {d.urgent && <span className="tag top">Urgent</span>}
         </div>
+        <strong>{d.area ? roomTitle({ roomKind: d.roomKind, area: d.area }) : `${d.roomKind} room`}</strong>
+        <RoomFacts room={{ ...cost, kind: d.kind, freeFrom: d.freeFrom, prefs: d.prefs, area: d.area }} />
       </div>
+      <p>{rupees(homeTotal(cost))} a month for the home, split by {d.people}</p>
     </aside>
   );
 }

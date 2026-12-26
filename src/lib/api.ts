@@ -1,9 +1,10 @@
 import { defaultPlace, type Place } from "./places.ts";
-import { db, googleReady } from "./supabase.ts";
+import { db, googleReady, type Db } from "./supabase.ts";
 import type { Chat, Message, Person, Room, User } from "./types.ts";
 
 // Every request to Supabase. Nothing is remembered here except photo links: TanStack Query
 // keeps the answers (see queries.ts). The database rules decide what each person may read or change.
+// Reading works on the server and in the browser, so those functions are told which connection to use.
 
 export const OFFLINE = "That didn’t work. Check your internet and try again.";
 /** The database answered, so the internet works and the fault is ours. */
@@ -58,23 +59,37 @@ const nameOf = (people: People, id: string) => people[id]?.username ?? "Someone"
 
 // Photos
 
-/** Photos are private, so each one needs a temporary link. Links last a day and are reused for 12 hours. */
-const links = new Map<string, { url: string; at: number }>();
-export const forgetPhotos = () => links.clear();
+/** Photos are private, so each one needs a temporary link. Links last a day and are reused for 12 hours, by the same person only. */
+const allLinks = new WeakMap<Db, Map<string, { url: string; at: number }>>();
+function linksOf(from: Db) {
+  const links = allLinks.get(from) ?? new Map<string, { url: string; at: number }>();
+  allLinks.set(from, links);
+  return links;
+}
 
-async function linkPhotos(paths: string[]) {
+/** The photo's place in storage, which is part of its link. */
+const pathsOf = (urls: string[]) => urls.flatMap((url) => decodeURIComponent(url).split("?")[0].split(`/${BUCKET}/`)[1] ?? []);
+
+/** Keeps using links the server made, so photos on the screen aren't downloaded again. */
+export function keepPhotoLinks(rooms: Room[], at: number) {
+  const links = linksOf(db());
+  for (const url of rooms.flatMap((r) => r.photos)) for (const path of pathsOf([url])) if (!links.has(path)) links.set(path, { url, at });
+}
+
+async function linkPhotos(from: Db, paths: string[]) {
+  const links = linksOf(from);
   const old = Date.now() - 12 * 3600_000;
   const needed = [...new Set(paths)].filter((p) => (links.get(p)?.at ?? 0) < old);
   for (let i = 0; i < needed.length; i += 200) {
-    const { data } = await db().storage.from(BUCKET).createSignedUrls(needed.slice(i, i + 200), 24 * 3600);
+    const { data } = await from.storage.from(BUCKET).createSignedUrls(needed.slice(i, i + 200), 24 * 3600);
     for (const d of data ?? []) if (d.path && d.signedUrl) links.set(d.path, { url: d.signedUrl, at: Date.now() });
   }
+  return links;
 }
-const pathsOf = (urls: string[]) => urls.flatMap((url) => [...links].find(([, link]) => link.url === url)?.[0] ?? []);
 
 // Reading
 
-const toRoom = (r: RoomRow, owner: string): Room => ({
+const toRoom = (r: RoomRow, owner: string, links: ReturnType<typeof linksOf>): Room => ({
   id: r.id, section: r.section, ownerId: r.owner, owner, area: { name: r.area, city: r.city, lat: r.lat, lng: r.lng }, kind: r.kind, roomKind: r.room_kind, people: r.people,
   rent: r.rent, bills: { electricity: r.electricity, help: r.help, wifi: r.wifi, other: r.other }, deposit: r.deposit,
   freeFrom: r.free_from, urgent: r.urgent, prefs: r.prefs, about: r.about, filled: r.filled,
@@ -86,39 +101,39 @@ export const toMessage = (m: MessageRow, me: string): Message => ({
 });
 
 /** null until onboarding is finished. */
-export async function getProfile(me: string): Promise<User | null> {
+export async function getProfile(from: Db, me: string): Promise<User | null> {
   const [profiles, places] = await Promise.all([
-    take<Omit<User, "place">[]>(table("profiles").select("username, section, need, tags").eq("id", me)),
-    take<Place[]>(table("travel").select("name, city, kind, lat, lng")),
+    take<Omit<User, "place">[]>(from.from("profiles").select("username, section, need, tags").eq("id", me)),
+    take<Place[]>(from.from("travel").select("name, city, kind, lat, lng")),
   ]);
   return profiles.length ? { ...profiles[0], place: places[0] ?? defaultPlace } : null;
 }
 
-export const getPeople = async (): Promise<People> =>
-  Object.fromEntries((await take<PersonRow[]>(table("profiles").select("id, username, tags").limit(1000))).map((p) => [p.id, p]));
+export const getPeople = async (from: Db): Promise<People> =>
+  Object.fromEntries((await take<PersonRow[]>(from.from("profiles").select("id, username, tags").limit(1000))).map((p) => [p.id, p]));
 
 /** Everyone's rooms in the person's own section, newest first, including their own. */
-export async function getRooms(known: Promise<People>): Promise<Room[]> {
-  const [rows, people] = await Promise.all([take<RoomRow[]>(table("rooms").select("*").order("created_at", { ascending: false }).limit(500)), known]);
-  await linkPhotos(rows.flatMap((r) => r.photos));
-  return rows.map((r) => toRoom(r, nameOf(people, r.owner)));
+export async function getRooms(from: Db, known: Promise<People>): Promise<Room[]> {
+  const [rows, people] = await Promise.all([take<RoomRow[]>(from.from("rooms").select("*").order("created_at", { ascending: false }).limit(500)), known]);
+  const links = await linkPhotos(from, rows.flatMap((r) => r.photos));
+  return rows.map((r) => toRoom(r, nameOf(people, r.owner), links));
 }
 
-export const getSaved = async () => (await take<{ room_id: string }[]>(table("saved_rooms").select("room_id"))).map((s) => s.room_id);
+export const getSaved = async (from: Db) => (await take<{ room_id: string }[]>(from.from("saved_rooms").select("room_id"))).map((s) => s.room_id);
 
-export async function getBlocked(known: Promise<People>): Promise<Person[]> {
-  const [rows, people] = await Promise.all([take<{ blocked: string }[]>(table("blocks").select("blocked")), known]);
+export async function getBlocked(from: Db, known: Promise<People>): Promise<Person[]> {
+  const [rows, people] = await Promise.all([take<{ blocked: string }[]>(from.from("blocks").select("blocked")), known]);
   return rows.map((b) => ({ id: b.blocked, name: nameOf(people, b.blocked) }));
 }
 
 /** Ids of rooms and people. */
-export const getReported = async () =>
-  (await take<{ room_id: string | null; person: string | null }[]>(table("reports").select("room_id, person"))).flatMap((r) => r.room_id ?? r.person ?? []);
+export const getReported = async (from: Db) =>
+  (await take<{ room_id: string | null; person: string | null }[]>(from.from("reports").select("room_id, person"))).flatMap((r) => r.room_id ?? r.person ?? []);
 
-export async function getChats(me: string, known: Promise<People>): Promise<Chat[]> {
+export async function getChats(from: Db, me: string, known: Promise<People>): Promise<Chat[]> {
   const [rows, messages, people] = await Promise.all([
-    take<ChatRow[]>(table("chats").select("*").limit(500)),
-    take<MessageRow[]>(table("messages").select("*").order("id", { ascending: false }).limit(1000)),
+    take<ChatRow[]>(from.from("chats").select("*").limit(500)),
+    take<MessageRow[]>(from.from("messages").select("*").order("id", { ascending: false }).limit(1000)),
     known,
   ]);
   return rows.map((c) => {
@@ -146,7 +161,8 @@ export async function login() {
   if (error) throw new Problem(OFFLINE);
 }
 
-export const logout = () => void db().auth.signOut({ scope: "local" });
+/** The page notices by itself and leaves (see session.ts). */
+export const logout = async () => void (await db().auth.signOut({ scope: "local" }));
 
 // Changing
 
@@ -157,7 +173,7 @@ export async function createUser(me: string, { place, ...profile }: User) {
     await take(table("profiles").insert({ id: me, ...profile }), TAKEN);
   } catch (e) {
     // 23503: the account was deleted on another device.
-    if (e instanceof Problem && e.code === "23503") logout();
+    if (e instanceof Problem && e.code === "23503") await logout();
     throw e;
   }
   await table("travel").insert(place);
@@ -182,7 +198,7 @@ export async function deleteAccount(me: string) {
     if (removed.error) throw new Problem(OFFLINE);
   }
   await take(db().rpc("delete_account"));
-  logout();
+  await logout();
 }
 
 export const saveRoom = async (id: string, on: boolean) =>
@@ -220,8 +236,7 @@ export async function savePost(me: string, owner: string, post: Post, old?: Room
     const saved = await take<RoomRow>((old ? table("rooms").update(row).eq("id", old.id) : table("rooms").insert(row)).select("*").single());
     const dropped = pathsOf(old?.photos ?? []).filter((p) => !photos.includes(p));
     if (dropped.length) void bucket.remove(dropped);
-    await linkPhotos(photos);
-    return toRoom(saved, owner);
+    return toRoom(saved, owner, await linkPhotos(db(), photos));
   } catch (e) {
     if (added.length) void bucket.remove(added);
     throw e;

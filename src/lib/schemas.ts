@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Post } from "./api.ts";
-import { isoDate } from "./rooms.ts";
+import { dayInDelhi } from "./rooms.ts";
 import type { Area, Room, User } from "./types.ts";
 
 // Every rule for what people may type. The database checks the same things again.
@@ -74,7 +74,7 @@ export const toPost = ({ electricity, help, wifi, other, ...post }: z.output<typ
 export const newPost = (area: Area | null): PostValues => ({
   area, kind: "Flat", roomKind: "Private", people: 2,
   rent: "", electricity: "", help: "", wifi: "", other: "", deposit: "",
-  photos: [], freeFrom: isoDate(new Date()), urgent: false, prefs: [], about: "",
+  photos: [], freeFrom: dayInDelhi(), urgent: false, prefs: [], about: "",
 });
 
 export function postFromRoom(r: Room): PostValues {

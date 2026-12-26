@@ -1,0 +1,66 @@
+/* Every colour, size and corner of Nazdeek. Change a value here and every page follows. */
+:root {
+  color-scheme: light;
+  --paper: oklch(97.8% 0.005 90);
+  --paper-2: oklch(94.4% 0.007 90);
+  --paper-3: oklch(90.5% 0.009 90);
+  /* Boxes to type in, menus and pop-ups. */
+  --sheet: oklch(99.4% 0.002 90);
+  --ink: oklch(19% 0.022 266);
+  --ink-2: oklch(33% 0.022 266);
+  --ink-3: oklch(46% 0.018 266);
+  --rule: oklch(87.5% 0.008 90);
+  /* Blue: large areas and your own messages. */
+  --field: oklch(44% 0.2 266);
+  --field-ink: oklch(97.8% 0.005 90);
+  /* Mistakes shown on blue, where red is hard to read. */
+  --field-error: oklch(89% 0.13 92);
+  /* Text someone has selected. */
+  --picked: oklch(86% 0.06 266);
+  /* Red: whatever is chosen, current or urgent. */
+  --mark: oklch(54% 0.21 29);
+  --mark-ink: oklch(97.8% 0.005 90);
+  --error: oklch(48% 0.19 27);
+
+  /* The names shadcn components use. */
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --popover: var(--sheet);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-hover: var(--ink-2);
+  --primary-foreground: var(--paper);
+  --secondary: var(--paper-3);
+  --secondary-foreground: var(--ink);
+  --muted: var(--paper-2);
+  --muted-foreground: var(--ink-3);
+  --accent: var(--paper-2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--error);
+  --border: var(--rule);
+  --input: oklch(60% 0.014 266);
+  --ring: var(--field);
+
+  --radius: 10px;
+  --radius-photo: 14px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  /* Space at the sides of the screen. */
+  --gutter: 40px;
+  /* Height of the bottom menu on phones. */
+  --nav: 0px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 960px) { :root { --gutter: 24px; } }
+@media (max-width: 760px) { :root { --gutter: 16px; --nav: calc(64px + env(safe-area-inset-bottom, 0px)); } }

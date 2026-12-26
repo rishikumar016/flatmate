@@ -96,8 +96,8 @@ export function PlaceSearch({
           {(p: Place) => (
             <ComboboxItem key={`${p.kind}-${p.name}-${p.city}`} value={p}>
               <span className="flex min-w-0 flex-col leading-snug">
-                <strong className="font-semibold">{placeLabel(p)}</strong>
-                <span className="text-[15px] text-muted-foreground">{areasOnly ? p.city : `${kinds[p.kind]}, ${p.city}`}</span>
+                <strong>{placeLabel(p)}</strong>
+                <span className="text-sm text-muted-foreground">{areasOnly ? p.city : `${kinds[p.kind]}, ${p.city}`}</span>
               </span>
             </ComboboxItem>
           )}

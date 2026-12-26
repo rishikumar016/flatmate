@@ -21,12 +21,16 @@ Then open http://localhost:3000.
 ## What it is built with
 
 - Next.js and TypeScript.
-- shadcn/ui on Base UI and Tailwind CSS: the design system. Colours and sizes are at the top of `src/app/globals.css`. Add a component with `npx shadcn add <name>`, then match its size to the others.
+- shadcn/ui on Base UI and Tailwind CSS: the design system. Colours, corners and spacing are in `src/app/tokens.css`, and page layouts in `src/app/globals.css`. Add a component with `npx shadcn add <name>`, then match its size to the others.
 - TanStack Query: every request, with its loading, error and refresh rules.
 - React Hook Form with Zod: every form and its checks.
 
 ## Where things are
 
+- `src/proxy.ts`: runs before every page. Renews the login and sends people to the right page.
+- `src/app/auth/callback/route.ts`: the last step of the Google login.
+- `src/app/(member)/layout.tsx`: checks who is asking, then loads everything the member pages share, all at the same time.
+- `src/lib/server.ts`: Supabase on the server, as the person who asked. `src/lib/supabase.ts` is the browser's connection.
 - `src/lib/api.ts`: every request to Supabase.
 - `src/lib/queries.ts`: the TanStack queries and mutations around those requests, and live chat messages.
 - `src/lib/schemas.ts`: the Zod rules for every form and for the place search API.

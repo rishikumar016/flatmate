@@ -11,13 +11,14 @@ import { Footer } from "@/components/MemberShell";
 import { Photo } from "@/components/Photo";
 import { TextField } from "@/components/TextField";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { FieldError } from "@/components/ui/field";
 import { words } from "@/lib/api";
 import { areaLabel, placeLabel, samePlace } from "@/lib/places";
 import { blockMutation, deletePostMutation, fillMutation, reportMutation, saveRoomMutation, startChatMutation } from "@/lib/queries";
-import { freeText, isoDate, nearestMetro, roomKm, rupees, share } from "@/lib/rooms";
+import { dayInDelhi, freeText, nearestMetro, roomKm, rupees, share } from "@/lib/rooms";
 import { messageSchema } from "@/lib/schemas";
 import type { Room } from "@/lib/types";
 import { useChats, useMember, useRooms } from "@/lib/use-account";
@@ -48,16 +49,20 @@ export function RoomView() {
   return <Details key={room.id} room={room} />;
 }
 
-function Distance({ label, km, color }: { label: string; km: number; color: string }) {
+/** The room and the places near it on one line, drawn to scale. */
+function HowFar({ stops }: { stops: { label: string; km: number }[] }) {
+  // A short line for close places, so half a kilometre never looks far.
+  const end = Math.max(3, ...stops.map((s) => s.km));
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-4">
-        <strong>{label}</strong>
-        <span>about {km} km</span>
-      </div>
-      <div className="far" aria-hidden="true">
-        <div style={{ width: `${Math.min(100, km * 4)}%`, background: color }} />
-      </div>
+    <div className="far">
+      <span aria-hidden="true">Room</span>
+      <ul>
+        {stops.map(({ label, km }) => (
+          <li key={label} className={km / end > 0.5 ? "past" : undefined} style={{ "--at": (km / end) * 100 } as React.CSSProperties}>
+            <div><b>About {km} km</b>{label}</div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -68,47 +73,50 @@ function Details({ room }: { room: Room }) {
   const saved = useRooms().saved.includes(room.id);
   const mine = room.ownerId === me;
   const mark = nearestMetro(room.area);
+  const stops = [
+    ...(samePlace(user.place, room.area) ? [] : [{ label: placeLabel(user.place), km: roomKm(room.area, user.place) }]),
+    ...(samePlace(mark.metro, user.place) ? [] : [{ label: `Nearest metro: ${mark.metro.name}`, km: mark.km }]),
+  ];
 
   return (
     <>
-      <main className="wrap flex flex-col gap-7 pt-5 pb-14">
-        <Link href={roomsLink} className="self-start py-2 text-base font-semibold">Back to rooms</Link>
+      <main className="wrap flex flex-col gap-6 pt-2 pb-16">
+        <Link href={roomsLink} className="self-start py-2 font-medium">Back to rooms</Link>
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             <h1>{room.roomKind} room in {areaLabel(room.area)}</h1>
-            <p className="text-muted-foreground">{room.kind} for {room.people} people, {freeText(room.freeFrom, isoDate(new Date()))}</p>
+            <p className="text-muted-foreground">{room.kind} for {room.people} people, {freeText(room.freeFrom, dayInDelhi())}</p>
           </div>
           {!mine && <Button variant="outline" size="sm" aria-pressed={saved} onClick={() => save.mutate({ id: room.id, on: !saved })}>{saved ? "Saved" : "Save room"}</Button>}
         </div>
-        <div className={room.photos.length > 1 ? "gallery" : "gallery single"}>
-          {room.photos.length ? room.photos.map((src, i) => <Photo key={i} src={src} alt={`Photo ${i + 1} of the home`} />) : <Photo alt="" />}
+        <div className={room.photos.length > 1 ? "gallery" : room.photos.length ? "gallery single" : "gallery single empty"}>
+          {room.photos.length ? room.photos.map((src, i) => <Photo key={i} first={i < 3} src={src} alt={`Photo ${i + 1} of the home`} />) : <Photo alt="" />}
         </div>
         <div className="room">
-          <div className="flex min-w-0 flex-col gap-11">
-            <section className="flex flex-col gap-4.5">
+          <div className="flex min-w-0 flex-col gap-12">
+            <section className="flex flex-col gap-4">
               <h2>How far is it?</h2>
-              {!samePlace(user.place, room.area) && <Distance label={placeLabel(user.place)} km={roomKm(room.area, user.place)} color="var(--primary)" />}
-              {!samePlace(mark.metro, user.place) && <Distance label={`Nearest metro: ${mark.metro.name}`} km={mark.km} color="var(--sun)" />}
-              <p className="text-[15px] text-muted-foreground">Straight-line distance from the middle of the area. The road may be longer.</p>
+              {stops.length > 0 && <HowFar stops={stops} />}
+              <p className="text-sm text-muted-foreground">Straight-line distance from the middle of the area. The road may be longer.</p>
               <p className="note">Nazdeek shows only the area. The full address and phone number are never on this page.</p>
             </section>
-            <section className="flex flex-col gap-3.5">
+            <section className="flex flex-col gap-4">
               <h2>About the room</h2>
               <p className="max-w-[62ch] whitespace-pre-line wrap-anywhere">{room.about || "Nothing added yet. Ask in the chat."}</p>
-              <div className="flex items-center gap-3.5">
+              <div className="flex items-center gap-3">
                 <Avatar aria-hidden="true"><AvatarFallback>{room.owner[0]?.toUpperCase()}</AvatarFallback></Avatar>
                 <div>
                   <strong className="wrap-anywhere">{room.owner}</strong>
-                  <div className="text-[15px] text-muted-foreground">Lives here now</div>
+                  <div className="text-sm text-muted-foreground">Lives here now</div>
                 </div>
               </div>
             </section>
-            <section className="flex flex-col gap-3.5">
+            <section className="flex flex-col gap-4">
               <h2>Looking for a roommate</h2>
               {room.prefs.length ? (
                 <ul className="ticks">
                   {room.prefs.map((p) => (
-                    <li key={p}><CheckIcon aria-hidden="true" className="size-5.5 flex-none text-primary" strokeWidth={3} />{p}</li>
+                    <li key={p}><CheckIcon aria-hidden="true" className="size-5 flex-none" />{p}</li>
                   ))}
                 </ul>
               ) : <p>Open to anyone.</p>}
@@ -116,8 +124,8 @@ function Details({ room }: { room: Room }) {
           </div>
           <aside className="panel" aria-label="Cost and contact">
             <div>
-              <div className="text-[40px] leading-tight font-bold">{rupees(share(room))}</div>
-              <div className="text-muted-foreground">one person’s share every month, bills included</div>
+              <b className="block text-4xl leading-none">{rupees(share(room))}</b>
+              <div className="mt-2 text-muted-foreground">one person’s share every month, bills included</div>
             </div>
             <dl className="costs">
               <div><dt>Rent ({rupees(room.rent)} split by {room.people})</dt><dd>{rupees(room.rent / room.people)}</dd></div>
@@ -180,18 +188,18 @@ function Contact({ room }: { room: Room }) {
         <Link href={`/chats?chat=${chat.id}`} className={buttonVariants({ className: "wrap-anywhere" })}>Open chat with {room.owner}</Link>
       ) : (
         <form
-          className="flex min-w-0 flex-col gap-2.5"
+          className="flex min-w-0 flex-col gap-3"
           noValidate
           // mutateAsync, because "Open chat" replaces this form as soon as the chat exists.
           onSubmit={handleSubmit(({ text }) => start.mutateAsync({ roomId: room.id, text }).then((id) => router.push(`/chats?chat=${id}`), () => {}))}
         >
           <TextField control={control} name="text" label={`Message ${room.owner}`} rows={3} maxLength={1000} />
           {start.error && <FieldError>{words(start.error)}</FieldError>}
-          <Button type="submit" disabled={start.isPending}>Start chat</Button>
+          <SubmitButton disabled={start.isPending}>Start chat</SubmitButton>
         </form>
       )}
-      <p className="text-[15px] text-muted-foreground">Visit the room before you pay anyone.</p>
-      <Button variant="link" size="text" className="text-[15px] font-normal text-muted-foreground" aria-pressed={isReported} onClick={() => report.mutate({ kind: "room_id", id: room.id, on: !isReported })}>
+      <p className="text-sm text-muted-foreground">Visit the room before you pay anyone.</p>
+      <Button variant="link" size="text" className="text-sm font-normal text-muted-foreground" aria-pressed={isReported} onClick={() => report.mutate({ kind: "room_id", id: room.id, on: !isReported })}>
         {isReported ? "Reported. Undo" : "Report this post"}
       </Button>
     </>
